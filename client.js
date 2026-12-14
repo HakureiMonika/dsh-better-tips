@@ -17,10 +17,12 @@ window.__ModuleLoader__.load({
       'ui.bodyTruncated': '响应正文已截断', 'ui.bodyUnreadable': '响应正文读取失败',
       'ui.copyCapture': '复制截获错误', 'ui.copyError': '复制完整错误', 'ui.copyCoordinate': '复制日志坐标', 'ui.copyPath': '复制路径',
       'ui.copied': '已复制', 'ui.copyFailed': '复制失败，请手动选择文本', 'ui.copying': '复制中',
-      'ui.error': '失败', 'ui.stopped': '已停止', 'ui.retry': '重试',
+      'ui.error': '失败', 'ui.stopped': '已停止', 'ui.retry': '重试', 'ui.inspect': '查看请求',
       'ui.retried': '已重试', 'ui.cancelled': '重试取消', 'ui.scheduled': '等待重试',
       'compact.title': '上下文已压缩', 'compact.completed': '{items} 条 · ~{tokens} tokens',
-      'compact.running': '压缩中', 'compact.done': '压缩完成',
+      'compact.running': '压缩中', 'compact.done': '压缩完成', 'compact.interrupted': '压缩中断',
+      'compact.viewSummary': '在侧栏查看压缩摘要',
+      'compact.summaryLoading': '正在读取摘要…', 'compact.summaryMissing': '摘要不可用：摘要记录缺失、为空或无效。', 'compact.summaryFailed': '无法读取摘要',
       'compact.failed': '压缩失败', 'compact.failedAuto': '自动压缩失败',
       'compact.recordMissing': '本次压缩的具体失败记录尚未加载，当前仅有命令提示。', 'compact.recordFailed': '本次压缩失败记录读取失败。',
       'compact.errorProtected': '压缩失败；持久化诊断缺少错误类型，正文已隐藏以避免回显凭据。',
@@ -58,10 +60,12 @@ window.__ModuleLoader__.load({
       'ui.bodyTruncated': 'Response body truncated', 'ui.bodyUnreadable': 'Response body read failed',
       'ui.copyCapture': 'Copy captured error', 'ui.copyError': 'Copy full error', 'ui.copyCoordinate': 'Copy log coordinates', 'ui.copyPath': 'Copy path',
       'ui.copied': 'Copied', 'ui.copyFailed': 'Copy failed; select the text manually', 'ui.copying': 'Copying',
-      'ui.error': 'Failed', 'ui.stopped': 'Stopped', 'ui.retry': 'Retrying',
+      'ui.error': 'Failed', 'ui.stopped': 'Stopped', 'ui.retry': 'Retrying', 'ui.inspect': 'Inspect request',
       'ui.retried': 'Retried', 'ui.cancelled': 'Retry cancelled', 'ui.scheduled': 'Retry scheduled',
       'compact.title': 'Context compacted', 'compact.completed': '{items} items · ~{tokens} tokens',
-      'compact.running': 'Compacting', 'compact.done': 'Compaction complete',
+      'compact.running': 'Compacting', 'compact.done': 'Compaction complete', 'compact.interrupted': 'Compaction interrupted',
+      'compact.viewSummary': 'View compaction summary in sidebar',
+      'compact.summaryLoading': 'Reading summary…', 'compact.summaryMissing': 'Summary unavailable: the record is missing, empty or invalid.', 'compact.summaryFailed': 'Could not read the summary',
       'compact.failed': 'Compaction failed', 'compact.failedAuto': 'Automatic compaction failed',
       'compact.recordMissing': 'The specific failure record for this compaction is not loaded; only the command notice is available.', 'compact.recordFailed': 'Could not read this compaction failure record.',
       'compact.errorProtected': 'Compaction failed; durable diagnosis has no error type, so its text is withheld to avoid credential echoes.',
@@ -199,6 +203,7 @@ window.__ModuleLoader__.load({
     })
     const diagnosticProblem = (value, t) => value === 'request-timeout' ? t('ui.requestTimeout') : text(value)
     let sessionService
+    let clientContext
     const CSS = [
       '.bt_errorGroup{margin:8px 0;padding:2px 0 4px 12px;border-left:2px solid var(--dsw-alias-state-error-primary);display:grid;gap:4px;font-size:var(--dsh-content-font-size-secondary,13px);line-height:1.65;min-width:0}',
       '.bt_originalRow{grid-column:1/-1;display:grid;gap:3px;min-width:0}',
@@ -251,6 +256,8 @@ window.__ModuleLoader__.load({
       '.bt_earlierNode>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;font-size:12px;color:var(--dsw-alias-label-secondary)}.bt_earlierNode>summary::-webkit-details-marker{display:none}.bt_earlierNode>summary:focus-visible{outline:2px solid var(--dsw-alias-state-error-primary);outline-offset:2px}',
       '.bt_latestNode{border-left:0;padding-left:0}.bt_latestNode>.bt_depth{border-left:0;margin-left:0;padding-left:0}.bt_latestNode>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;min-height:28px;font-size:12px}.bt_latestNode>summary::-webkit-details-marker{display:none}.bt_latestNode>summary:focus-visible{outline:2px solid var(--dsw-alias-state-error-primary);outline-offset:2px}.bt_latestLabel{color:var(--dsw-alias-state-error-primary);font-weight:600}',
       '.bt_failureTitle{font-size:17px;font-weight:700;line-height:1.5;color:var(--dsw-alias-state-error-primary)}',
+      '.bt_failureTitle>.bt_inspect{flex:none;margin-left:8px;vertical-align:middle}',
+      '.bt_compactionSummary{display:grid;gap:6px;min-width:0}.bt_compactionSummary>.bt_action{justify-self:start}',
       '.bt_detailPair{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:8px;min-width:0}.bt_detailPair>details{margin:0}.bt_detailPair .bt_depth{margin-left:0;padding-left:8px}',
       '.bt_errorGroup>.bt_network>.bt_body{margin-left:0}.bt_primary{font-size:15px;line-height:1.6}.bt_original{font-size:14px}',
       '.bt_history{padding-top:0;display:grid;gap:6px}.bt_history>.bt_attempt{margin:0}.bt_history .bt_attempt>.bt_network>.bt_body{margin-left:0}.bt_attempt>.bt_captureAdvice{display:flex;align-items:baseline;gap:4px 8px;padding:2px 0}',
@@ -772,7 +779,10 @@ window.__ModuleLoader__.load({
         : selection.chosen?.detail && !selection.unconfirmed ? detailCheck(selection.chosen.detail) : failureCheck(failure))
       const nativeFallback = !hasCapture(selection, disclosure.fallbackNative === true)
       return h('div', { className: 'bt_errorGroup' },
-        h('div', { className: 'bt_failureTitle' }, title),
+        h('div', { className: 'bt_failureTitle' }, title,
+          typeof disclosure.inspect === 'function'
+            ? h('button', { type: 'button', className: 'bt_action bt_inspect', onClick: (event) => { event.preventDefault(); event.stopPropagation(); disclosure.inspect() } }, t('ui.inspect'))
+            : null),
         disclosure.historyOnly ? null : nativeFallback ? nativeFallbackSection(failure, t)
           : networkSection(selection, state, null, t, false),
         disclosure.nativeStatus ?? null,
@@ -790,13 +800,14 @@ window.__ModuleLoader__.load({
                 h(RawLog, { ...log, key: JSON.stringify([log.sessionId, logCoordinate(log.node)]), t, capture: selection.chosen, unconfirmed: selection.unconfirmed })) : null))),
         !disclosure.historyOnly ? h(RefreshButton, { refresh: log?.refresh, t }) : null)
     }
-    function ErrorCard ({ title, failure, sessionId, node, url, revision, select, history, countLabel, historyOnly, reportFailure, reportRow, t }) {
+    function ErrorCard ({ title, failure, sessionId, node, url, revision, select, history, countLabel, historyOnly, reportFailure, reportRow, inspect, t }) {
       const [open, setOpen] = React.useState(false)
       const [state, refresh] = useEvidence(url, revision)
       const selection = select(state)
       return errorRow(title, failure, state, selection, t, { sessionId, node, refresh }, {
         open, onToggle: (event) => { if (!event.target || event.target === event.currentTarget) setOpen(event.currentTarget.open) },
         countLabel: countLabel?.(state), history: history?.(state, refresh), historyOnly, overview: selection.check === 'mixed',
+        inspect,
         report: h(ReportButton, { key: JSON.stringify([sessionId, logCoordinate(node), revision]), url, state, select,
           failure: reportFailure ?? failure, row: reportRow ?? node?.data, title, t }),
       })
@@ -882,13 +893,14 @@ window.__ModuleLoader__.load({
       return h('section', { className: 'bt_section bt_history' },
         ...grouped.toReversed(), h(RefreshButton, { refresh, t }))
     }
-    function ModelRetryRow ({ node, sessionId, t = (key) => key }) {
+    function ModelRetryRow ({ node, sessionId, t = (key) => key, inspectRequest }) {
       const current = node?.data?.current ?? {}
       const failure = current.failure ?? {}
       if (current.retry === undefined) return null
       // Native node.attempts is producer-correlated durable history, not the volatile capture cache.
       const attempts = node.data.attempts?.length ? node.data.attempts : [current]
       return h(ErrorCard, { title: retryTitle(current, t), failure, sessionId, node, t, historyOnly: true,
+        inspect: typeof inspectRequest === 'function' ? () => inspectRequest(current.turn, current.step) : undefined,
         url: requestUrl(sessionId, current.turn, 'retry'), revision: JSON.stringify([node.id, attempts.length, current.seq, current.retry, current.retryState, failure]),
         select: (state) => selectStep(state, current.step, failure, current, sessionId),
         history: (state, refresh) => retryHistory(attempts, state, sessionId, node, t, refresh) })
@@ -982,6 +994,101 @@ window.__ModuleLoader__.load({
       }, [identity])
       return state?.identity === identity ? state : null
     }
+    function clientService (name) {
+      try { return clientContext?.get?.(name) } catch { return undefined }
+    }
+    function sessionEvents (binding) {
+      return (binding?.eventSource?.getSnapshot()?.entries ?? []).filter((entry) => entry.type === 'event').map((entry) => entry.event)
+    }
+    /** Same contract as the shipped chat view: text blocks only; empty or malformed means unavailable. */
+    function summaryTextOf (event) {
+      if (event?.type !== 'compaction/summary') return undefined
+      const blocks = event.data?.summary
+      if (!Array.isArray(blocks)) return undefined
+      const parts = []
+      for (const block of blocks) {
+        if (!block || typeof block !== 'object' || !('type' in block)) return undefined
+        if (block.type !== 'text') continue
+        if (!('text' in block) || typeof block.text !== 'string') return undefined
+        parts.push(block.text)
+      }
+      const markdown = parts.join('')
+      return markdown.trim() === '' ? undefined : markdown
+    }
+    function compactionAddress (sessionId) {
+      let child
+      try { child = typeof sessionService?.subagentAddress === 'function' ? sessionService.subagentAddress(sessionId) : undefined } catch { child = undefined }
+      return child === undefined
+        ? { address: { kind: 'session', sessionId }, identity: [sessionId] }
+        : { address: { kind: 'subagent', ...child }, identity: [child.parentSessionId, child.childSessionId, child.mode] }
+    }
+    /**
+     * 0.3.0 keeps the summary in a `compaction/summary` event instead of inlining it on the
+     * marker node. Read it from the retained session window, then from the host when that
+     * window does not cover it or the binding is not owned by this client.
+     */
+    async function readCompactionSummary (sessionId, summarySeq) {
+      if (!sessionId || !validSeq(summarySeq)) return { ok: false, missing: true }
+      let binding
+      try { binding = sessionService?.binding(sessionId) } catch { binding = undefined }
+      if (binding?.eventSource) {
+        try {
+          const read = () => summaryTextOf(sessionEvents(binding).find((event) => event.seq === summarySeq))
+          let text = read()
+          if (text === undefined && typeof binding.session?.loadThrough === 'function') {
+            try { await binding.session.loadThrough(summarySeq) } catch { /* fall through to the last read */ }
+            text = read()
+          }
+          return text === undefined ? { ok: false, missing: true } : { ok: true, text }
+        } catch { return { ok: false, failed: true } }
+      }
+      const remote = clientService('remote')
+      if (typeof remote?.session?.events !== 'function') return { ok: false, missing: true }
+      try {
+        const result = await remote.session.events({ ...compactionAddress(sessionId).address, throughSeq: summarySeq, maxMessages: 1 }, new AbortController().signal)
+        if (!result?.ok) return { ok: false, failed: true }
+        const event = (result.value?.records ?? []).map((entry) => entry?.event).find((candidate) => candidate?.seq === summarySeq)
+        const text = summaryTextOf(event)
+        return text === undefined ? { ok: false, missing: true } : { ok: true, text }
+      } catch { return { ok: false, failed: true } }
+    }
+    function canOpenSummarySidebar () {
+      return typeof clientService('sidebarRight')?.openContent === 'function' && clientService('documentPreviews') !== undefined
+    }
+    function openSummaryInSidebar (sessionId, summarySeq, markdown) {
+      try {
+        const sidebar = clientService('sidebarRight')
+        if (typeof sidebar?.openContent !== 'function') return false
+        const { identity } = compactionAddress(sessionId)
+        sidebar.openContent('compaction-summary', { summaryMarkdown: markdown }, { key: JSON.stringify([...identity, summarySeq]) })
+        return true
+      } catch { return false }
+    }
+    function CompactionSummary ({ sessionId, summarySeq, fallback, t }) {
+      const sequence = validSeq(summarySeq) ? summarySeq : undefined
+      const [state, setState] = React.useState(fallback ? { status: 'ready', text: fallback }
+        : sequence === undefined ? { status: 'idle', text: '' } : { status: 'loading', text: '' })
+      React.useEffect(() => {
+        if (fallback || sequence === undefined) return undefined
+        let cancelled = false
+        setState({ status: 'loading', text: '' })
+        readCompactionSummary(sessionId, sequence).then((result) => {
+          if (cancelled) return
+          setState(result.ok ? { status: 'ready', text: result.text } : { status: result.failed ? 'failed' : 'missing', text: '' })
+        }, () => { if (!cancelled) setState({ status: 'failed', text: '' }) })
+        return () => { cancelled = true }
+      }, [sessionId, sequence, fallback])
+      const value = fallback || (state.status === 'ready' ? state.text : '')
+      if (!value) {
+        return h('div', { className: 'bt_meta' }, t(state.status === 'loading' ? 'compact.summaryLoading'
+          : state.status === 'failed' ? 'compact.summaryFailed' : 'compact.summaryMissing'))
+      }
+      return h('div', { className: 'bt_compactionSummary' },
+        h('pre', { className: 'bt_raw' }, value),
+        sequence !== undefined && canOpenSummarySidebar()
+          ? h('button', { type: 'button', className: 'bt_action', onClick: () => { openSummaryInSidebar(sessionId, sequence, value) } }, t('compact.viewSummary'))
+          : null)
+    }
     function CompactionErrorCard ({ title, fallback, sessionId, node, match, revision, t }) {
       const [open, setOpen] = React.useState(false)
       const [state, refresh] = useEvidence(compactionUrl(sessionId), revision)
@@ -1020,13 +1127,24 @@ window.__ModuleLoader__.load({
       const [state] = useEvidence(open ? compactionUrl(sessionId) : '', data.time)
       const counts = Number.isSafeInteger(data.shadowedItemCount) && Number.isSafeInteger(data.shadowedTokenCount)
         ? t('compact.completed', { items: data.shadowedItemCount, tokens: data.shadowedTokenCount }) : ''
+      const legacySummary = typeof data.summary === 'string' && data.summary ? data.summary : ''
       return disclosureBlock( { className: 'bt_compact', open, onToggle: (event) => { if (!event.target || event.target === event.currentTarget) setOpen(event.currentTarget.open) } },
         h('summary', null, toggleLabel(t), h('span', { className: 'bt_title' }, title), counts),
-        h('div', { className: 'bt_body' }, compactionExtra(selectCompaction(state, { endAt: data.time, status: 'ok' }), t),
-          data.summary ? h('pre', { className: 'bt_raw' }, data.summary) : null))
+        h('div', { className: 'bt_body' },
+          open ? h(CompactionSummary, { sessionId, summarySeq: data.summaryEventSeq, fallback: legacySummary, t }) : null,
+          compactionExtra(selectCompaction(state, { endAt: data.time, status: 'ok' }), t)))
     }
     function CompactionRow ({ node, sessionId, t = (key) => key }) {
-      return h(CompactionMarker, { data: node?.data ?? {}, title: t('compact.title'), sessionId, t })
+      const data = node?.data ?? {}
+      // 0.3.0 renders a lifecycle node for every automatic compaction attempt. Failures keep
+      // their full card in this plugin's own node (below); a progress row must not pose as a
+      // finished compaction marker with counts it does not have.
+      if (data.kind === 'compaction-progress') {
+        if (data.status === 'ended' && typeof data.error === 'string' && data.error) return null
+        return h('div', { className: 'bt_compact' }, h('span', { className: 'bt_title' },
+          t(data.status === 'running' ? 'compact.running' : data.status === 'interrupted' ? 'compact.interrupted' : 'compact.done')))
+      }
+      return h(CompactionMarker, { data, title: t('compact.title'), sessionId, t })
     }
     function ManualCompactionRow ({ node, sessionId, t = (key) => key }) {
       const data = node?.data ?? {}
@@ -1064,6 +1182,7 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'locale', 'uiConversation'],
       apply (ctx) {
+        clientContext = ctx
         sessionService = ctx.get?.('sessions')
         ctx.effect(() => {
           if (typeof document === 'undefined') return () => {}

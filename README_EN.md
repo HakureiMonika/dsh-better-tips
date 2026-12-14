@@ -6,8 +6,8 @@ English | [简体中文](README.md)
 > This is an independent community plugin. It is not published, maintained, or endorsed by DeepSeek, and it does not modify DeepSeek Harness core packages.
 
 > Currently supported:<br>
-> DSH version: `>=0.2.2-rc.2 <0.3.0` (`0.2.2-rc.3` verified)<br>
-> Node.js: `>=24.9.0`<br>
+> DSH version: `>=0.2.2-rc.2 <0.4.0` (`0.2.2-rc.3` verified; `0.3.0-rc.2` adapted, compaction summary viewing verified)<br>
+> Node.js: `>=24.22.3`<br>
 > OS: Windows tested; Linux and macOS expected compatible, not yet tested
 >
 > If there is any platform or upstream error format that needs compatibility, please submit an issue.<br>
@@ -36,7 +36,7 @@ Connection, gateway, and compaction failures in DSH often lack useful troublesho
 
 - **Clearer Errors & Troubleshooting Checks**: Shows connection and compaction failures with cause chains, key response headers, and error bodies. Bodies are capped at 4096 characters by default, with truncation marked.
 - **Failure Retries & Native Fallback**: Separate extra-retry budgets for model and compaction requests. When no usable capture exists, the DSH native error is shown directly.
-- **Compaction Visibility**: Shows automatic and manual compaction failures in the chat, along with available attempt records and diagnostics.
+- **Compaction Visibility**: Shows automatic and manual compaction status and summaries in the chat (expand for the text, or open the full summary in the sidebar), along with failure cards and available attempt records and diagnostics.
 - **One-Click Troubleshooting Reports**: Summarizes errors and environment details, filters common credential patterns, and copies the report for support tickets or AI debugging.
 - **History Folding & Log Slices**: Folds earlier errors and shows the exact log event with nearby records. Source-location references are also available for some known errors.
 

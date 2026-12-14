@@ -389,22 +389,14 @@ test('metadata route reads one exact durable event and closes its read-only hand
   assert.deepEqual(calls, [['session-1', 'read'], [7, 1], 'closed'])
 })
 
-test('metadata uses rc2 sessionQuery.inspectSession exact getter and cancellation before a pending durable write', async () => {
+test('metadata answers from the live session and never touches the durable log while it is live', async () => {
   const calls = []
   const event = Object.freeze({ seq: 7, type: 'llm/retry', data: Object.freeze({ failure: Object.freeze({ message: 'unknown native error' }) }) })
   const request = new Request('http://localhost/api/better-tips/log-metadata?sessionId=session-1&seq=7')
   const { routes } = harness({}, { services: {
-    sessionController: { inspect () { assert.fail('obsolete controller inspection is not an rc2 API') } },
-    sessionQuery: { async inspectSession (id, read, signal) {
+    sessions: { get (id) {
       calls.push(id)
-      assert.equal(signal, request.signal)
-      assert.equal(typeof read, 'function')
-      const result = read({ eventAt (seq) { calls.push(seq); return seq === 7 ? event : undefined } })
-      assert.equal(result?.then, undefined, 'domain getter must be synchronous')
-      assert.deepEqual(result, event)
-      assert.notEqual(result, event, 'the borrowed Session event must be detached')
-      assert.notEqual(result.data, event.data)
-      return result
+      return { eventAt (seq) { calls.push(seq); return seq === 7 ? event : undefined } }
     } },
     sessionPersistence: { open () { assert.fail('must not read stale persisted prefix') } },
   } })
@@ -414,9 +406,9 @@ test('metadata uses rc2 sessionQuery.inspectSession exact getter and cancellatio
   assert.deepEqual(calls, ['session-1', 7])
 })
 
-test('metadata does not substitute a durable event when rc2 live-preferred query has no exact seq', async () => {
+test('metadata does not substitute a durable event when the live session has no exact seq', async () => {
   const h = harness({}, { services: {
-    sessionQuery: { async inspectSession (id, read) { return read({ eventAt (seq) { assert.equal(seq, 7); return undefined } }) } },
+    sessions: { get () { return { eventAt (seq) { assert.equal(seq, 7); return undefined } } } },
     sessionPersistence: { open () { assert.fail('must not substitute a different source after exact live read') } },
   } })
   try {
@@ -476,6 +468,58 @@ test('a listed failure is retried once for the budget and then delegated', async
   assert.equal(retries[0].data.failure.message, agentPayload.failure.message)
   assert.equal(retries[0].data.retryId, retries[1].data.retryId, 'one chain keeps one retry id')
   assert.deepEqual(started.map((event) => event.data.retry), [1, 2])
+})
+
+test('our delay continues the built-in RETRY curve read through session state', async () => {
+  const retryPolicy = { mode: 'normal', maxRetries: 5, retryableCodes: ['PI_AI_ERROR'],
+    initialDelayMs: 1, maxDelayMs: 1000, jitterRatio: 0 }
+  const officialKey = JSON.stringify(['dingdongji',
+    JSON.stringify(['normal', 5, ['PI_AI_ERROR'], 1, 1000, 0])])
+  const official = { [officialKey]: { retry: 3, retryId: 'official-1' } }
+  const h = harness({ extraRetries: 1, initialDelayMs: 1, maxDelayMs: 1000, jitterRatio: 0 }, { services: {
+    sessionData: { getStates (view, keys) {
+      assert.deepEqual(keys, ['llmRetry'], 'only the built-in retry unit is read')
+      return { states: { llmRetry: view.getState('llmRetry').value } }
+    } },
+  } })
+  const session = { append: (type, data) => h.events.push({ type, data }),
+    readonlyView: () => ({ getState: () => ({ value: official }) }) }
+  await h.listeners[0](h.payload({ agent: { id: 'session-1', session }, retryPolicy }), async () => undefined)
+  const retry = h.events.find((event) => event.type === 'llm/retry')
+  assert.equal(retry.data.retry, 1, 'our counter stays ours')
+  assert.equal(retry.data.delayMs, 8, 'the fourth attempt on the shared curve, not the first')
+})
+
+test('an absent built-in retry state falls back to our own curve', async () => {
+  const retryPolicy = { mode: 'normal', maxRetries: 5, retryableCodes: ['PI_AI_ERROR'],
+    initialDelayMs: 1, maxDelayMs: 1000, jitterRatio: 0 }
+  // A Session whose view offers getState but no sessionData service, and a
+  // service whose state table has no entry for this provider key.
+  for (const services of [{}, { sessionData: { getStates: () => ({ states: { llmRetry: {} } }) } }]) {
+    const h = harness({ extraRetries: 1, initialDelayMs: 1, maxDelayMs: 1000, jitterRatio: 0 }, { services })
+    const session = { append: (type, data) => h.events.push({ type, data }),
+      readonlyView: () => ({ getState: () => ({ value: {} }) }) }
+    await h.listeners[0](h.payload({ agent: { id: 'session-1', session }, retryPolicy }), async () => undefined)
+    assert.equal(h.events.find((event) => event.type === 'llm/retry').data.delayMs, 1)
+  }
+})
+
+test('an older DSH keeps reading the projection service', async () => {
+  const retryPolicy = { mode: 'normal', maxRetries: 5, retryableCodes: ['PI_AI_ERROR'],
+    initialDelayMs: 1, maxDelayMs: 1000, jitterRatio: 0 }
+  const officialKey = JSON.stringify(['dingdongji',
+    JSON.stringify(['normal', 5, ['PI_AI_ERROR'], 1, 1000, 0])])
+  const h = harness({ extraRetries: 1, initialDelayMs: 1, maxDelayMs: 1000, jitterRatio: 0 }, { services: {
+    sessionProjections: { stateOf (session, key) {
+      assert.equal(key, 'llmRetry')
+      assert.equal(typeof session.append, 'function')
+      return { [officialKey]: { retry: 2, retryId: 'official-old' } }
+    } },
+  } })
+  // A session with no state view: the pre-0.3 shape.
+  const session = { append: (type, data) => h.events.push({ type, data }) }
+  await h.listeners[0](h.payload({ agent: { id: 'session-1', session }, retryPolicy }), async () => undefined)
+  assert.equal(h.events.find((event) => event.type === 'llm/retry').data.delayMs, 4)
 })
 
 test('hard-denied and unlisted codes never reach the log', async () => {
@@ -593,7 +637,7 @@ test('failure event coordinates distinguish identical retries from the terminal 
   const session = { get seq () { return seq }, snapshotEvents: (from, end) => events.filter((event) => event.seq >= from && event.seq < end),
     append (type, data) { const event = { type, data, seq: seq++, time: 1000 }; events.push(event); return event } }
   const h = harness({ captureDetails: true, extraRetries: 0 }, { services: {
-    sessionQuery: { inspectSession: async (id, read) => { assert.equal(id, 'session-1'); return read(session) } },
+    sessions: { get: (id) => { assert.equal(id, 'session-1'); return session } },
   } })
   const failure = { code: 'SERVER', message: 'identical error' }
   const fail = async () => {
@@ -631,7 +675,7 @@ test('failure event coordinates distinguish identical retries from the terminal 
   } finally { await disposeHarness(h); globalThis.fetch = originalFetch }
 })
 
-test('pending coordinate reads cannot attach an earlier capture to a later identical terminal event', async () => {
+test('pending cold-log coordinate reads cannot attach an earlier capture to a later identical terminal event', async () => {
   const originalFetch = globalThis.fetch
   globalThis.fetch = async () => new Response('', { status: 502 })
   const events = []
@@ -642,7 +686,12 @@ test('pending coordinate reads cannot attach an earlier capture to a later ident
   const gate = new Promise((resolve) => { release = resolve })
   const session = { get seq () { return seq }, snapshotEvents: (from, end) => events.filter((event) => event.seq >= from && event.seq < end) }
   const h = harness({ captureDetails: true, extraRetries: 0 }, { services: {
-    sessionQuery: { inspectSession: async (id, read) => { requested(); await gate; return read(session) } },
+    sessions: { get () { return undefined } },
+    sessionQuery: { async readSession (id) {
+      requested()
+      await gate
+      return { session: { id }, inheritedEventCount: 0, events: structuredClone(events) }
+    } },
   } })
   const failure = { code: 'SERVER', message: 'identical error' }
   const fail = async () => {
@@ -699,6 +748,79 @@ test('a flattened transport failure preserves the native chain from its own iter
     assert.equal(items[0].detail.error.cause.code, 'UND_ERR_SOCKET')
     assert.equal(items[0].approximate, false)
     assert.equal(items[0].provenance, 'request-context')
+  } finally { await disposeHarness(h); globalThis.fetch = originalFetch }
+})
+
+// Fault injection, NOT a reproduction of the historical DSH boot race.
+// This adapter fixture models the reported lossy Error -> frozen failure seam.
+// Only apply(), the stream listener, fetch recorder and diagnostic route are real.
+async function injectMaskedFailure (h, beforeFetch) {
+  let liveError
+  let failure
+  const options = { sessionId: 'session-1', provider: 'dingdongji', purpose: 'agent', signal: new AbortController().signal }
+  const stream = h.streamListeners[0].call({}, options, () => (async function * () {
+    try {
+      await beforeFetch()
+      await globalThis.fetch('https://llm.example/v1/messages')
+    } catch (cause) {
+      liveError = new Error('DeepSeek Messages transport failed', { cause })
+      failure = Object.freeze({ message: liveError.message, code: 'TRANSPORT' })
+    }
+    assert.ok(liveError, 'the injected operation must fail')
+    yield { type: 'finish', reason: { kind: 'error', failure } }
+  })())
+  for await (const chunk of stream) assert.equal(chunk.reason.failure, failure)
+  const recovery = await h.listeners[0](h.payload({ failure }), async () => undefined)
+  return { liveError, failure, recovery, body: await requestDetails(h) }
+}
+
+for (const kind of ['pre-fetch-auth', 'pre-fetch-store', 'fetch-socket']) {
+  test(`offline masking boundary: ${kind}`, async () => {
+    const originalFetch = globalThis.fetch
+    const cause = kind === 'pre-fetch-auth'
+      ? Object.assign(new Error('account: storage'), { name: 'PlatformAuthError', code: 'storage' })
+      : kind === 'pre-fetch-store'
+        ? new TypeError("Cannot read properties of undefined (reading 'get')")
+        : new TypeError('fetch failed', { cause: Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }) })
+    let fetchCalls = 0
+    globalThis.fetch = async () => { fetchCalls++; throw cause }
+    const h = harness({ captureDetails: true, extraRetries: 0 })
+    try {
+      const { liveError, failure, body } = await injectMaskedFailure(h, async () => {
+        if (kind !== 'fetch-socket') throw cause
+      })
+      assert.equal(liveError.cause, cause, 'the fixture still has the original cause in memory')
+      assert.deepEqual(Object.keys(failure).sort(), ['code', 'message'])
+      assert.equal(body.items.length, 1, 'request association exists even without a fetch capture')
+      assert.deepEqual(body.items[0].failure, failure)
+      assert.equal(body.capture.installed, true)
+      assert.equal(fetchCalls, kind === 'fetch-socket' ? 1 : 0)
+      assert.equal(body.capture.records, kind === 'fetch-socket' ? 1 : 0)
+      if (kind === 'fetch-socket') {
+        assert.equal(body.items[0].detail.kind, 'network')
+        assert.equal(body.items[0].detail.error.cause.code, 'UND_ERR_SOCKET')
+      } else {
+        assert.equal(body.items[0].detail, undefined, 'pre-fetch cause is NOT recovered by the plugin')
+        assert.equal(JSON.stringify(body).includes(cause.message), false)
+      }
+    } finally { await disposeHarness(h); globalThis.fetch = originalFetch }
+  })
+}
+
+test('offline masked pre-fetch auth is still retryable when only TRANSPORT reaches the retry policy', async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => assert.fail('pre-fetch failure must not reach fetch')
+  const h = harness({ captureDetails: true, extraRetries: 1, initialDelayMs: 0, jitterRatio: 0 })
+  try {
+    const { recovery, body } = await injectMaskedFailure(h, async () => {
+      throw Object.assign(new Error('account: storage'), { name: 'PlatformAuthError', code: 'storage' })
+    })
+    assert.equal(recovery.kind, 'retry', 'a hidden auth cause does not turn TRANSPORT into AUTH')
+    assert.equal(body.items[0].detail, undefined)
+    const retry = h.events.find((event) => event.type === 'llm/retry')
+    assert.equal(retry.data.failure.code, 'TRANSPORT')
+    assert.equal(JSON.stringify(h.events).includes('account: storage'), false)
+    assert.equal(body.capture.records, 0)
   } finally { await disposeHarness(h); globalThis.fetch = originalFetch }
 })
 

@@ -26,7 +26,7 @@ await import('../client.js')
 assert.equal(registration?.id, 'dsh-better-tips')
 assert.equal(typeof registration.factory, 'function')
 
-function mountFactory (sessions, language = 'zh') {
+function mountFactory (sessions, language = 'zh', services = {}) {
   const slots = []
   const definitions = []
   const injectionKeys = []
@@ -35,7 +35,11 @@ function mountFactory (sessions, language = 'zh') {
   const occupied = new Map(['turn-error', 'model-retry', 'compaction', 'manual-compaction'].map((key) => [`conversation.chat.node:${key}:0`, { shipped: true }]))
   const module = registration.factory((id) => { assert.equal(id, 'react'); return React })
   const ctx = {
-    get (name) { assert.equal(name, 'sessions'); return sessions },
+    get (name) {
+      if (name === 'sessions') return sessions
+      assert.ok(Object.hasOwn(services, name), `unexpected service access: ${name}`)
+      return services[name]
+    },
     effect (callback) {
       const dispose = callback()
       if (typeof dispose === 'function') disposers.push(dispose)
@@ -148,9 +152,9 @@ function assertCaptureAdvice (row, fragment) {
 async function renderRow (key, props, {
   response = { items: [], records: [], capture: { installed: true, records: 0 } },
   error, status, pending = false, sessions, clickLog = false, interact, respond, timers, environment, environmentRespond,
-  openDetails = true, language = 'zh',
+  openDetails = true, language = 'zh', services,
 } = {}) {
-  const mounted = mountFactory(sessions, language)
+  const mounted = mountFactory(sessions, language, services)
   const originalFetch = globalThis.fetch
   const originalSetTimeout = globalThis.setTimeout
   const originalClearTimeout = globalThis.clearTimeout
@@ -1267,6 +1271,69 @@ test('successful manual/auto compaction preserves counts/summary; request metada
     assert.doesNotMatch(row.primary, /排查/)
     assert.ok(elements(row.beforeDisclosure.tree, 'details').every((node) => !node.props.open))
   }
+})
+
+test('0.3.0 compaction lifecycle nodes never pose as completed markers', async () => {
+  for (const [status, expected] of [['running', '压缩中'], ['interrupted', '压缩中断'], ['ended', '压缩完成']]) {
+    const row = await renderRow('compaction', { sessionId: 'session-client-progress', node: { data: { kind: 'compaction-progress', status } } }, { openDetails: false })
+    assert.equal(row.primary.trim(), expected)
+    assert.doesNotMatch(row.primary, /上下文已压缩|条 ·/)
+  }
+  const failed = await renderRow('compaction', { sessionId: 'session-client-progress', node: { data: { kind: 'compaction-progress', status: 'ended', error: 'boom' } } }, { openDetails: false })
+  assert.equal(failed.tree, null, 'the automatic failure card owns the error row, without a duplicate marker')
+})
+
+test('0.3.0 compaction summaries load from the compaction/summary event, not the marker node', async () => {
+  const summaryEvent = logEvent(41, 'compaction/summary', { compactionId: 'c-1', rawOutput: 'RAW-ONLY', summary: [{ type: 'text', text: '## Kept\nline one\n' }, { type: 'image', ignored: true }] })
+  const marker = { kind: 'compaction', seq: 42, time: 12100, summaryEventSeq: 41, shadowedItemCount: 12, shadowedTokenCount: 84000 }
+  const loaded = sessionFixture([summaryEvent])
+  const row = await renderRow('compaction', { sessionId: 'session-client-summary', node: { data: marker } }, { sessions: loaded.service })
+  assert.match(row.primary, /上下文已压缩/)
+  assert.ok(row.full.includes('## Kept\nline one'), 'summary text stays readable in the expanded row')
+  assert.ok(!row.full.includes('RAW-ONLY'), 'only text blocks become the summary')
+  assert.equal(loaded.stats.loads.length, 0, 'visible events need no extra load')
+
+  const loadedLater = sessionFixture([], { load: async ({ publish }) => publish([summaryEvent]) })
+  const row2 = await renderRow('compaction', { sessionId: 'session-client-summary-late', node: { data: { ...marker, seq: 52, summaryEventSeq: 41 } } }, { sessions: loadedLater.service })
+  assert.deepEqual(loadedLater.stats.loads, [41], 'an unloaded summary event is requested by its seq')
+  assert.ok(row2.full.includes('## Kept\nline one'))
+
+  const missing = await renderRow('compaction', { sessionId: 'session-client-summary-missing', node: { data: { kind: 'compaction', seq: 62, time: 12100, summaryEventSeq: 61, shadowedItemCount: 2, shadowedTokenCount: 10 } } }, { sessions: sessionFixture([]).service })
+  assert.ok(missing.full.includes('摘要不可用'))
+})
+
+test('0.3.0 compaction summary offers the shipped sidebar viewer when available', async () => {
+  const opened = []
+  const services = {
+    sidebarRight: { openContent: (...args) => opened.push(args) },
+    documentPreviews: {},
+  }
+  const summaryEvent = logEvent(51, 'compaction/summary', { compactionId: 'c-2', summary: [{ type: 'text', text: '# Sidebar body' }] })
+  const marker = { kind: 'compaction', seq: 52, time: 12100, summaryEventSeq: 51, shadowedItemCount: 3, shadowedTokenCount: 300 }
+  await renderRow('compaction', { sessionId: 'session-client-sidebar', node: { data: marker } }, { sessions: sessionFixture([summaryEvent]).service, services, interact: async ({ row, click }) => {
+    const button = withClass(row.tree, 'bt_compactionSummary')[0]?.children.find((child) => child.type === 'button')
+    assert.ok(button, 'sidebar opener is rendered next to the summary')
+    assert.equal(text(button), '在侧栏查看压缩摘要')
+    await click(button)
+    assert.equal(opened.length, 1)
+    assert.equal(opened[0][0], 'compaction-summary')
+    assert.equal(opened[0][1].summaryMarkdown, '# Sidebar body')
+    assert.equal(opened[0][2].key, JSON.stringify(['session-client-sidebar', 51]))
+  } })
+})
+
+test('model retry rows expose the shipped inspect action when the chat view provides it', async () => {
+  const calls = []
+  const props = { ...retry(), inspectRequest: (turn, step) => calls.push([turn, step]) }
+  const opened = await renderRow('model-retry', props, { openDetails: false, response: details([socket()]) })
+  const buttons = withClass(opened.tree, 'bt_inspect')
+  assert.equal(buttons.length, 1)
+  assert.equal(text(buttons[0]), '查看请求')
+  await renderRow('model-retry', props, { openDetails: false, response: details([socket()]), interact: async ({ row, click }) => {
+    await click(withClass(row.tree, 'bt_inspect')[0])
+    assert.deepEqual(calls, [[9, 3]])
+    assert.equal(withClass(row.tree, 'bt_failureTitle').length, 1, 'the action sits beside the failure title')
+  } })
 })
 
 test('advice dictionaries have bilingual key and placeholder parity', () => {
