@@ -2,6 +2,19 @@
 
 本文件记录 dsh-better-tips 的显著变更。0.12.1 之前的条目是发布前内部迭代的摘要。
 
+## [0.13.5] - 2026-12-26
+
+### 兼容性修复（DSH 0.3.0-rc.4 Web 启动阻断）
+
+- 修复启用本插件后 DSH 0.3.0 Web 启动失败（`web boot: N required entries did not activate`）的问题。0.3.0 起 `react`、`react/jsx-runtime` 等模块 id 由 `@deepseek-ai/dsh-client-ui-react` 这个 `immediately` row 以 package-local chunk 提供，chunk 需要异步注册；本插件此前也声明了 `dsh.client.immediately: true`，`client.js` 在 factory 顶部立即 `require('react')`，会抢在 ui-react 的 chunk 注册完成前请求 `react`，抛出 `client-modules: "@deepseek-ai/dsh-client-ui-react" required chunk client.react.js before it was registered`，并连锁导致官方 UI 插件 import 失败。现在移除 `dsh.client.immediately`，插件不再进入第一阶段预取，等 ui-react 的运行时就绪后再加载；`client.js` 无需改动，0.2.x 行为不变。
+- 新增 `test/manifest.test.mjs` 回归测试：锁定 `package.json` 的 `dsh.client` 不含 `immediately`，并确认 `client.js` 只在 factory 内读取 React。
+
+### 验证
+
+- 254 项自动化测试通过（新增 2 项）；`node --check client.js index.js lib/policy.js` 通过。
+- 分别在 0.3.0-rc.4 与 0.3.0-rc.5 的一次性 CLI web profile 冷启动：boot graph 中 `dsh-better-tips` 已不带 `immediately`，页面正常渲染，无 `required chunk ... before it was registered` 错误，插件样式已注入（`apply()` 已执行）。
+- 说明：本机用 0.3.0-rc.4 的干净 CLI web profile 启动旧版 0.13.4 未能复现原崩溃（原故障由 issue 报告者在 rc.4 桌面端复现并定位）；本次验证确认修复版可正常加载且已移除第一阶段触发条件。
+
 ## [0.13.4] - 2026-12-15
 
 ### 兼容性修复（DSH 0.3.0-rc.1 / rc.2）

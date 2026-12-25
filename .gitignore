@@ -38,6 +38,7 @@
 !/test/
 /test/*
 !/test/client.test.mjs
+!/test/manifest.test.mjs
 !/test/host.test.mjs
 !/test/fetch-diagnostics.test.mjs
 !/test/log-metadata.test.mjs

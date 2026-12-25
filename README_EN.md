@@ -6,7 +6,7 @@ English | [简体中文](README.md)
 > This is an independent community plugin. It is not published, maintained, or endorsed by DeepSeek, and it does not modify DeepSeek Harness core packages.
 
 > Currently supported:<br>
-> DSH version: `>=0.2.2-rc.2 <0.4.0` (`0.2.2-rc.3` verified; `0.3.0-rc.2` adapted, compaction summary viewing verified)<br>
+> DSH version: `>=0.2.2-rc.2 <0.4.0` (`0.2.2-rc.3` verified; `0.3.0-rc.2` adapted, compaction summary viewing verified; the `0.3.0-rc.4` / `rc.5` web boot compatibility issue is fixed and verified in 0.13.5)<br>
 > Node.js: `>=24.22.3`<br>
 > OS: Windows tested; Linux and macOS expected compatible, not yet tested
 >
