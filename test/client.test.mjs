@@ -1934,12 +1934,12 @@ test('automatic definition ignores manual/unrelated events and emits only failed
   assert.ok(JSON.stringify(node.data).includes('Connection error.'))
 })
 
-test('protected AUTH projection is explained without recovering provider text', async () => {
+test('AUTH projection without a readable raw log explains the missing text', async () => {
   const props = terminal()
   Object.assign(props.node.data, { code: 'AUTH', message: '' })
   const row = await renderRow('turn-error', props)
   assertOriginal(row, { code: 'AUTH', message: '' })
-  assert.match(row.primary, /认证错误正文已隐藏，避免回显凭据/)
+  assert.match(row.primary, /未能从原始日志读取认证错误正文/)
   assert.equal(withClass(row.tree, 'bt_protected', true).length, 1)
   assert.equal(withClass(row.tree, 'bt_advice').length, 0)
 })
@@ -1959,18 +1959,68 @@ test('selected capture does not repeat the visible raw failure', async () => {
   assert.ok(!text(captures[0]).includes('[TRANSPORT] Connection error.'))
 })
 
-test('raw log display hides AUTH text and common credentials without modifying durable event', async () => {
+test('raw log and recovered card show AUTH text with common credentials filtered without modifying durable event', async () => {
   const raw = { code: 'AUTH', message: 'UnrecognizableCredentialEcho987654321' }
-  const event = logEvent(80, 'turn/end', { turn: 9, reason: { kind: 'error', error: raw }, context: 'Bearer syntheticToken987654321' })
+  const event = logEvent(80, 'turn/end', { turn: 9, reason: { kind: 'error', error: raw }, context: 'Bearer syntheticToken987654321 password=syntheticPassword987654321 api_key=syntheticApiKey987654321 sk-credentialSecret123456789' })
   const original = JSON.stringify(event)
   const props = terminalLog(80)
   Object.assign(props.node.data, { code: 'AUTH', message: '' })
   const row = await renderRow('turn-error', props, { sessions: sessionFixture([event]).service, clickLog: true })
-  assert.ok(!row.full.includes(raw.message))
+  assert.ok(row.full.includes(raw.message), 'the durable AUTH message is recovered for the card and raw log')
   assert.ok(!row.full.includes('syntheticToken987654321'))
-  assert.match(row.full, /AUTH diagnostic hidden/)
+  assert.ok(!row.full.includes('syntheticPassword987654321'))
+  assert.ok(!row.full.includes('syntheticApiKey987654321'))
+  assert.ok(!row.full.includes('credentialSecret123456789'))
+  assert.match(row.full, /Bearer \[redacted\]/)
+  assert.match(row.full, /sk-\[redacted\]/)
+  assert.match(row.full, /\[credential redacted\]/)
+  assert.doesNotMatch(row.full, /AUTH diagnostic hidden/)
   assert.match(row.full, /持久化原始日志未改写/)
   assert.equal(JSON.stringify(event), original)
+})
+
+test('turn-error recovers the provider AUTH cause from the durable event for card, log and report', async () => {
+  const message = '403 {"code":403,"msg":"API Key is disabled. Please ask an administrator to enable this API Key. Budget pool limits are checked separately.","data":null}'
+  const event = logEvent(469, 'turn/end', { turn: 4, reason: { kind: 'error', error: { message, code: 'AUTH', status: 403, requestId: '407e985859fbab091a6bafee69d705e4' } } })
+  const props = terminalLog(469)
+  Object.assign(props.node.data, { turn: 4, step: 4, code: 'AUTH', message: '' })
+  const source = sessionFixture([event])
+  await withClipboard(async (copied) => {
+    const row = await renderRow('turn-error', props, { sessions: source.service, clickLog: true, interact: async ({ row, click }) => {
+      assert.match(row.primary, /API Key is disabled/)
+      assert.match(row.primary, /\[AUTH\] 403/)
+      assertMainAdvice(row, '检查凭据、账号状态及模型访问权限。')
+      assert.doesNotMatch(row.primary, /未能从原始日志读取/)
+      assert.match(text(withClass(row.tree, 'bt_logJson')[0]), /API Key is disabled/)
+      await click(withClass(row.tree, 'bt_reportCopy')[0])
+      assert.match(copied[0], /DSH 原生报错: \[AUTH\] HTTP 403 API Key is disabled/)
+      assert.match(copied[0], /request-id: 407e985859fbab091a6bafee69d705e4/)
+      assert.doesNotMatch(copied[0], /认证正文已隐藏/)
+    } })
+    assert.equal(event.data.reason.error.message, message)
+  })
+})
+
+test('recovered AUTH card still binds to the Host capture whose AUTH message was blanked', async () => {
+  const message = '403 {"code":403,"msg":"API Key is disabled. Please ask an administrator to enable this API Key."}'
+  const event = logEvent(469, 'turn/end', { turn: 4, reason: { kind: 'error', error: { message, code: 'AUTH', status: 403, requestId: 'req-real' } } })
+  const props = terminalLog(469)
+  Object.assign(props.node.data, { turn: 4, step: 4, code: 'AUTH', message: '' })
+  const capture = http(403, 'Forbidden', { message: '', code: 'AUTH' }, { step: 4 })
+  capture.detail = { kind: 'response', host: 'gateway.example', path: '/v1/chat/completions', status: 403, statusText: 'Forbidden',
+    elapsedMs: 12, headers: { 'x-request-id': 'req-real-header' }, protected: true, bodyState: 'skipped', bodyReason: 'credential-protection' }
+  await withClipboard(async (copied) => {
+    const row = await renderRow('turn-error', props, { sessions: sessionFixture([event]).service, response: reportPayload([capture]), interact: async ({ row, click }) => {
+      assert.match(row.full, /API Key is disabled/)
+      assert.doesNotMatch(row.full, /关联未确认/)
+      await click(withClass(row.tree, 'bt_reportCopy')[0])
+      assert.match(copied[0], /DSH 原生报错: \[AUTH\] HTTP 403 API Key is disabled/)
+      assert.match(copied[0], /插件捕获的底层报错: HTTP 403/)
+      assert.match(copied[0], /request-id: req-real\b/)
+      assert.match(copied[0], /认证响应正文已受保护/)
+      assert.doesNotMatch(copied[0], /认证正文已隐藏/)
+    } })
+  })
 })
 
 test('AUTH body protection is not presented as an empty response', async () => {
@@ -2404,18 +2454,21 @@ test('time-selected identical failure evidence remains tentative in report and a
   })
 })
 
-test('AUTH report withholds arbitrary native and network free text even with obsolete Host data', async () => {
+test('AUTH report shows the native message but withholds network free text even with obsolete Host data', async () => {
   await withClipboard(async (copied) => {
-    const secret = 'ArbitraryCredentialEcho987654321'
-    const props = terminal(secret, 'AUTH')
-    const capture = http(401, secret, { code: 'AUTH', message: secret })
-    capture.detail.body = secret
-    capture.detail.error = { message: secret }
+    const native = '403 {"code":403,"msg":"API Key is disabled. Please ask an administrator to enable this API Key. Budget pool limits are checked separately.","data":null}'
+    const networkSecret = 'ArbitraryNetworkCredentialEcho987654321'
+    const props = terminal(native, 'AUTH')
+    const capture = http(401, networkSecret, { code: 'AUTH', message: native })
+    capture.detail.body = networkSecret
+    capture.detail.error = { message: networkSecret }
     await renderRow('turn-error', props, { openDetails: false, response: reportPayload([capture]), interact: async ({ row, click }) => {
       await click(withClass(row.tree, 'bt_reportCopy')[0])
-      assert.doesNotMatch(copied[0], new RegExp(secret))
+      assert.match(copied[0], /API Key is disabled/)
+      assert.doesNotMatch(copied[0], new RegExp(networkSecret))
       assert.match(copied[0], /HTTP 401/)
-      assert.match(copied[0], /认证正文已隐藏/)
+      assert.match(copied[0], /认证响应正文已受保护/)
+      assert.doesNotMatch(copied[0], /认证正文已隐藏/)
     } })
   })
 })

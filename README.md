@@ -168,7 +168,7 @@ dsh plugin add https://github.com/HakureiMonika/dsh-better-tips
 ## 隐私与安全边界
 
 1. **网络捕获范围**：捕获器不主动采集请求正文、请求头、URL 查询参数或成功响应正文。错误正文和相邻日志仍可能包含输入内容。
-2. **凭据过滤**：补充诊断、报告和日志显示副本过滤常见凭据，部分认证错误会隐藏正文。原生错误及「复制完整错误」保留原文，分享前请检查。
+2. **凭据过滤**：补充诊断、报告和日志显示副本过滤常见凭据。显式标记为 `AUTH` 的失败正文会按持久化日志显示（经常见凭据过滤）；认证响应正文与未知压缩错误文本仍隐藏。原生错误及「复制完整错误」保留原文，分享前请检查。
 3. **内存证据**：网络捕获和关联记录限量保存在进程内，退出后无法恢复。已复制的报告与 DSH 原生日志不受影响。
 
 > ⚠️ **分享提醒**：正则过滤无法替代人工检查。错误或响应仍可能回显您的输入内容，分享排障报告前请先核对。
@@ -179,7 +179,7 @@ dsh plugin add https://github.com/HakureiMonika/dsh-better-tips
 
 ```sh
 npm run check   # 语法与模块静态检查
-npm test        # 运行全部 241 项离线契约与回归测试
+npm test        # 运行全部 256 项离线契约与回归测试
 ```
 
 本项目基于 [MIT License](LICENSE) 开源。欢迎提交 [Issue](https://github.com/HakureiMonika/dsh-better-tips/issues) 或 Pull Request。

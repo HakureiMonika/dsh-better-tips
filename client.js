@@ -9,6 +9,7 @@ window.__ModuleLoader__.load({
     const CSS_TAG = 'dsh-better-tips/BetterTips.css'
     const zh = {
       'ui.authProtected': '认证错误正文已隐藏，避免回显凭据。请核对密钥、接口地址和模型权限。',
+      'ui.authUnavailable': '未能从原始日志读取认证错误正文；请核对密钥、接口地址和模型权限，或打开原始日志查看。',
       'ui.authBodyProtected': '认证响应正文已受保护；仅保留安全的状态与请求标识。',
       'ui.details': '底层原始详情', 'ui.bottom': '底层', 'ui.unconfirmed': '关联未确认',
       'ui.candidates': '候选捕获 · {count}', 'ui.loading': '加载中',
@@ -46,12 +47,14 @@ window.__ModuleLoader__.load({
       'report.noEvidence': '未取得唯一匹配的底层证据', 'report.ambiguous': '有多个候选，未混入报告', 'report.readFailed': '读取失败',
       'report.unconfirmed': '同一时间附近捕获到以下报错：', 'report.summaryError': '摘要请求报错',
       'report.response': '响应摘要', 'report.truncated': '已省略，全文见错误详情', 'report.protected': '认证正文已隐藏',
+      'report.responseProtected': '认证响应正文已受保护',
       'report.timing': '请求耗时', 'report.wait': '计划等待（非实测）', 'report.retry': '重试记录',
       'report.help': '请协助排查；以上是已保留的错误证据，并非已确认根因。',
       'check.mixed': '本组包含不同错误；展开后按每条记录分别排查，勿将最后一种错误视为全部原因。',
     }
     const en = {
       'ui.authProtected': 'Authentication error text is hidden to avoid echoing credentials. Check the key, endpoint and model permissions.',
+      'ui.authUnavailable': 'Could not read the authentication error text from the raw log. Check the key, endpoint and model permissions, or open the raw log.',
       'ui.authBodyProtected': 'Authentication response text is protected; only safe status and request identifiers are retained.',
       'ui.details': 'Underlying raw details', 'ui.bottom': 'Underlying', 'ui.unconfirmed': 'Unconfirmed match',
       'ui.candidates': 'Candidate captures · {count}', 'ui.loading': 'Loading',
@@ -89,6 +92,7 @@ window.__ModuleLoader__.load({
       'report.noEvidence': 'No uniquely matched underlying evidence', 'report.ambiguous': 'Multiple candidates omitted', 'report.readFailed': 'Read failed',
       'report.unconfirmed': 'The following was captured around the same time:', 'report.summaryError': 'Summary request error',
       'report.response': 'Response excerpt', 'report.truncated': 'omitted; full text in error details', 'report.protected': 'Authentication text withheld',
+      'report.responseProtected': 'Authentication response text is protected',
       'report.timing': 'Request duration', 'report.wait': 'Planned wait (not measured)', 'report.retry': 'Retry record',
       'report.help': 'Please help investigate. These are retained observations, not a confirmed root cause.',
       'check.mixed': 'This chain contains different errors; inspect each record rather than treating the last as the cause of all failures.',
@@ -172,7 +176,7 @@ window.__ModuleLoader__.load({
       'log.loading': '读取日志中', 'log.unavailable': '日志读取不可用', 'log.missing': '未找到对应原始事件；未跳转到其他记录。',
       'log.noCoordinate': '该错误缺少精确日志坐标', 'log.failed': '日志读取失败 · {message}',
       'log.target': '错误所在事件', 'log.context': '相邻事件', 'log.capture': '网络捕获 · 内存记录',
-      'log.protected': '显示副本已隐藏认证正文及常见凭据；持久化原始日志未改写。',
+      'log.protected': '显示副本会过滤常见凭据；认证错误原文按持久化日志显示，分享前请核对。持久化原始日志未改写。',
       'log.notWire': '会话日志不是上游原始网络报文。',
       'log.file': '日志文件', 'log.pathMissing': '实际日志路径不可用',
       'log.metadataLoading': '读取日志路径与源码位置', 'log.metadataFailed': '路径与源码信息读取失败',
@@ -185,7 +189,7 @@ window.__ModuleLoader__.load({
       'log.loading': 'Loading log', 'log.unavailable': 'Log reader unavailable', 'log.missing': 'Exact source event not found; no other record was substituted.',
       'log.noCoordinate': 'This error has no exact log coordinates', 'log.failed': 'Log read failed · {message}',
       'log.target': 'Error source event', 'log.context': 'Nearby events', 'log.capture': 'Network capture · in memory',
-      'log.protected': 'This display copy hides authentication text and common credentials; the durable source log is unchanged.',
+      'log.protected': 'This display copy filters common credentials; authentication error text is shown from the durable log—review before sharing. The durable source log is unchanged.',
       'log.notWire': 'Session events are not raw upstream network packets.',
       'log.file': 'Log file', 'log.pathMissing': 'Physical log path unavailable',
       'log.metadataLoading': 'Loading log path and source location', 'log.metadataFailed': 'Log path and source lookup failed',
@@ -527,7 +531,7 @@ window.__ModuleLoader__.load({
       if (typeof value === 'string') return value
         .replace(/Bearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, 'Bearer [redacted]')
         .replace(/sk-[A-Za-z0-9._-]{8,}/gi, 'sk-[redacted]')
-        .replace(/\b(?:api[_-]?key|token|secret)["']?\s*[:=]\s*["']?[A-Za-z0-9._~+/=-]{8,}/gi, '[credential redacted]')
+        .replace(/\b(?:api[_-]?key|secret[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|token|secret|password|passwd|pwd)["']?\s*[:=]\s*["']?[A-Za-z0-9._~+/=-]{8,}/gi, '[credential redacted]')
       if (Array.isArray(value)) return value.map(safeLogValue)
       if (!value || typeof value !== 'object') return value
       const compactionError = value.type === 'compaction/end' && typeof value.data?.error === 'string'
@@ -535,7 +539,61 @@ window.__ModuleLoader__.load({
       return Object.fromEntries(Object.entries(value).map(([key, item]) => [key,
         value.type === 'compaction/end' && key === 'data' && typeof item?.error === 'string'
           ? safeLogValue({ ...item, error: compactionError?.message || '[compaction diagnostic hidden]' })
-          : value.code === 'AUTH' && (key === 'message' || key === 'body') ? '[AUTH diagnostic hidden]' : safeLogValue(item)]))
+          : safeLogValue(item)]))
+    }
+    /** Recover only an explicitly typed AUTH failure from the durable event; never guess from prose. */
+    function authFailureFromEvent (event) {
+      const candidates = []
+      if (event?.type === 'turn/end' && event.data?.reason?.kind === 'error') candidates.push(event.data.reason.error)
+      if (event?.type === 'llm/retry') candidates.push(event.data?.failure)
+      for (const value of candidates) {
+        if (value?.code !== 'AUTH' || typeof value.message !== 'string' || value.message.trim() === '') continue
+        return {
+          message: safeLogValue(value.message),
+          ...(Number.isInteger(value.status) ? { status: value.status } : {}),
+          ...(typeof value.requestId === 'string' && value.requestId ? { requestId: value.requestId } : {}),
+        }
+      }
+      return undefined
+    }
+    /**
+     * DSH 0.3.0 clears AUTH text from the chat projection while keeping it in the
+     * durable event. Read that event back so the card can show the real cause;
+     * the display copy still passes through the common credential filters.
+     */
+    function useRecoveredAuthFailure (sessionId, node, failure) {
+      const needs = failure?.code === 'AUTH' && text(failure.message).trim() === ''
+      const coordinate = logCoordinate(node)
+      const identity = JSON.stringify([sessionId, coordinate])
+      const [recovered, setRecovered] = React.useState(null)
+      React.useEffect(() => {
+        if (!needs) { setRecovered(null); return undefined }
+        setRecovered(null)
+        let cancelled = false
+        let release
+        if (!validSeq(coordinate.seq)) { setRecovered({ unavailable: true }); return undefined }
+        let binding
+        try { binding = sessionService?.binding(sessionId) } catch { binding = undefined }
+        if (!binding?.eventSource || typeof binding.session?.loadThrough !== 'function') {
+          setRecovered({ unavailable: true })
+          return undefined
+        }
+        const read = () => {
+          if (cancelled) return
+          try {
+            const window = logWindow(binding, coordinate)
+            const found = window.target ? authFailureFromEvent(window.target) : undefined
+            if (found) setRecovered(found)
+          } catch { /* A failed log read leaves the unavailable notice in place. */ }
+        }
+        read()
+        try { release = binding.eventSource.subscribe(read) } catch {}
+        try {
+          Promise.resolve(binding.session.loadThrough(coordinate.seq)).then(read, () => {})
+        } catch {}
+        return () => { cancelled = true; release?.() }
+      }, [needs, sessionId, identity])
+      return needs ? recovered : null
     }
     const reportTime = (value, t) => {
       if (!Number.isFinite(value) || Math.abs(value) > 8640000000000000) return t('report.missing')
@@ -550,20 +608,26 @@ window.__ModuleLoader__.load({
     function troubleshootingReport ({ failure, row = {}, selection = {}, runtime, title, error, capture, record }, t) {
       const selected = selection.chosen
       const detail = selected?.detail
-      const protectedAuth = failure?.code === 'AUTH' || selected?.failure?.code === 'AUTH' || selected?.thrown?.code === 'AUTH' || detail?.protected === true
+      const authFailure = failure?.code === 'AUTH' || selected?.failure?.code === 'AUTH' || selected?.thrown?.code === 'AUTH'
+      const authMessage = failure?.code === 'AUTH' ? text(failure.message) : ''
+      const hasAuthMessage = authMessage.trim() !== ''
+      const protectedAuth = authFailure && !hasAuthMessage
+      const protectedDetail = detail?.protected === true || detail?.bodyReason === 'credential-protection' || authFailure
       const missing = t('report.missing')
-      let native = protectedAuth ? '[AUTH] ' + t('report.protected') : rawFailure(failure) || missing
+      let native = hasAuthMessage ? rawFailure({ ...failure, message: authMessage })
+        : protectedAuth ? '[AUTH] ' + t('report.protected') : rawFailure(failure) || missing
       if (!protectedAuth) {
-        const wrapper = text(failure?.message).match(/^\s*(?:HTTP\s+)?([45]\d{2}):\s*(\{[\s\S]*\})\s*$/)
+        const wrapper = text(hasAuthMessage ? authMessage : failure?.message).match(/^\s*(?:HTTP\s+)?([45]\d{2})(?::\s*|\s+)(\{[\s\S]*\})\s*$/)
         if (wrapper) {
           try {
             const parsed = JSON.parse(wrapper[2])
-            const message = parsed?.error?.message ?? parsed?.message
+            const message = parsed?.error?.message ?? parsed?.message ?? parsed?.msg
             if (typeof message === 'string') native = [failure?.code ? '[' + failure.code + ']' : '', 'HTTP ' + wrapper[1], message].filter(Boolean).join(' ')
           } catch {}
         }
       }
-      const headline = protectedAuth ? '[AUTH]' : failurePreview(failure).value || title
+      const headline = hasAuthMessage ? failurePreview({ ...failure, message: authMessage }).value || title
+        : protectedAuth ? '[AUTH]' : failurePreview(failure).value || title
       const lines = [t('report.intro', {
         time: reportTime(row.time ?? row.endedAt, t),
         provider: row.provider || record?.provider || selected?.context?.provider || missing,
@@ -578,26 +642,29 @@ window.__ModuleLoader__.load({
       lines.push(t('report.plugins') + ': ' + inventory, '', t('report.native') + ': ' + reportExcerpt(native, 600, t))
       if (record || selection.unconfirmed) lines.push('', t('report.unconfirmed'))
       if (record) lines.push(t('report.summaryError') + ': ' +
-        (protectedAuth ? t('report.protected') : reportExcerpt(rawFailure(selected?.failure ?? selected?.thrown) || (selected?.finishReason ? 'finish=' + selected.finishReason : missing), 300, t)))
-      if (!detail) lines.push(t('report.underlying') + ': ' +
-        (error ? t('report.noEvidence') + ' · ' + t('report.readFailed') + ': ' + reportExcerpt(diagnosticProblem(error, t), 80, t)
-          : capture?.installed === false ? t(capture.reason === 'config-disabled' ? 'ui.disabled' : 'ui.captureUnavailable')
-            : t('report.noEvidence') + (selection.candidates?.length ? ' · ' + t('report.ambiguous') : '')))
-      else {
-        const safeDetail = protectedAuth ? { kind: detail.kind, status: detail.status } : detail
+        (protectedAuth ? t('report.protected') : hasAuthMessage ? reportExcerpt(authMessage, 300, t)
+          : reportExcerpt(rawFailure(selected?.failure ?? selected?.thrown) || (selected?.finishReason ? 'finish=' + selected.finishReason : missing), 300, t)))
+      const headers = detail?.headers ?? {}
+      const requestId = failure?.requestId || headers['x-request-id'] || headers['request-id'] || headers['x-correlation-id'] || headers['cf-ray']
+      if (!detail) {
+        lines.push(t('report.underlying') + ': ' +
+          (error ? t('report.noEvidence') + ' · ' + t('report.readFailed') + ': ' + reportExcerpt(diagnosticProblem(error, t), 80, t)
+            : capture?.installed === false ? t(capture.reason === 'config-disabled' ? 'ui.disabled' : 'ui.captureUnavailable')
+              : t('report.noEvidence') + (selection.candidates?.length ? ' · ' + t('report.ambiguous') : '')))
+        if (requestId) lines.push('request-id: ' + reportExcerpt(requestId, 160, t))
+      } else {
+        const safeDetail = protectedDetail ? { kind: detail.kind, status: detail.status } : detail
         lines.push(t('report.underlying') + ': ' + reportExcerpt(nativeHeadline(safeDetail) || missing, 300, t))
-        const headers = detail.headers ?? {}
-        const requestId = failure?.requestId || headers['x-request-id'] || headers['request-id'] || headers['x-correlation-id'] || headers['cf-ray']
         if (requestId) lines.push('request-id: ' + reportExcerpt(requestId, 160, t))
         if (detail.host || detail.path) lines.push('API: ' + (detail.host || '') + (detail.path || ''))
-        if (!protectedAuth && detail.body) {
+        if (!protectedDetail && detail.body) {
           let body = detail.body
-          try { const parsed = JSON.parse(body); body = parsed?.error?.message ?? parsed?.message ?? body } catch {}
+          try { const parsed = JSON.parse(body); body = parsed?.error?.message ?? parsed?.message ?? parsed?.msg ?? body } catch {}
           const response = reportExcerpt(body, 300, t)
           // Often pi-ai already includes the same provider message; do not repeat it.
           if (response && !native.includes(text(body))) lines.push(t('report.response') + ': ' + response)
         }
-        if (protectedAuth) lines.push(t('report.protected'))
+        if (protectedDetail) lines.push(t('report.responseProtected'))
         else if (detail.bodyState && detail.bodyState !== 'complete') lines.push(t('report.responseState') + ': ' + detail.bodyState)
       }
       const params = []
@@ -737,11 +804,11 @@ window.__ModuleLoader__.load({
       const original = rawFailure(failure)
       let excerpt = original
       const message = text(failure?.message)
-      const structured = message.match(/^\s*(?:HTTP\s+)?([45]\d{2}):\s*(\{[\s\S]*\})\s*$/)
+      const structured = message.match(/^\s*(?:HTTP\s+)?([45]\d{2})(?::\s*|\s+)(\{[\s\S]*\})\s*$/)
       if (structured) {
         try {
           const body = JSON.parse(structured[2])
-          const providerMessage = body?.error?.message ?? body?.message
+          const providerMessage = body?.error?.message ?? body?.message ?? body?.msg
           if (typeof providerMessage === 'string') excerpt = [failure?.code ? `[${failure.code}]` : '', `HTTP ${structured[1]}`, providerMessage].filter(Boolean).join(' ')
         } catch { /* Unparseable source stays a literal excerpt. */ }
       }
@@ -786,7 +853,9 @@ window.__ModuleLoader__.load({
         disclosure.historyOnly ? null : nativeFallback ? nativeFallbackSection(failure, t)
           : networkSection(selection, state, null, t, false),
         disclosure.nativeStatus ?? null,
-        disclosure.historyOnly ? null : failure?.code === 'AUTH' && !failure.message ? h('div', { className: 'bt_protected' }, t('ui.authProtected')) : adviceRow(check, t),
+        disclosure.historyOnly ? null : failure?.code === 'AUTH' && text(failure.message).trim() === ''
+          ? h('div', { className: 'bt_protected' }, t(disclosure.protectedAuth ? 'ui.authProtected' : 'ui.authUnavailable'))
+          : adviceRow(check, t),
         disclosure.historyOnly ? null : disclosure.report ?? null,
         disclosure.historyOnly ? disclosure.history : h('div', { className: 'bt_detailPair' },
           nativeFallback ? null : captureDetails(selection.chosen, t),
@@ -804,12 +873,16 @@ window.__ModuleLoader__.load({
       const [open, setOpen] = React.useState(false)
       const [state, refresh] = useEvidence(url, revision)
       const selection = select(state)
-      return errorRow(title, failure, state, selection, t, { sessionId, node, refresh }, {
+      const recovered = useRecoveredAuthFailure(sessionId, node, failure)
+      const displayFailure = recovered?.message ? { ...failure, message: recovered.message,
+        ...(failure.status === undefined && recovered.status !== undefined ? { status: recovered.status } : {}),
+        ...(failure.requestId === undefined && recovered.requestId !== undefined ? { requestId: recovered.requestId } : {}) } : failure
+      return errorRow(title, displayFailure, state, selection, t, { sessionId, node, refresh }, {
         open, onToggle: (event) => { if (!event.target || event.target === event.currentTarget) setOpen(event.currentTarget.open) },
         countLabel: countLabel?.(state), history: history?.(state, refresh), historyOnly, overview: selection.check === 'mixed',
         inspect,
         report: h(ReportButton, { key: JSON.stringify([sessionId, logCoordinate(node), revision]), url, state, select,
-          failure: reportFailure ?? failure, row: reportRow ?? node?.data, title, t }),
+          failure: reportFailure ?? displayFailure, row: reportRow ?? node?.data, title, t }),
       })
     }
     function TurnErrorRow ({ node, sessionId, t = (key) => key }) {
@@ -1109,7 +1182,7 @@ window.__ModuleLoader__.load({
             h('h4', { className: 'bt_heading' }, t('report.summaryError') + ' · ' + t('ui.unconfirmed')),
             h('code', { className: 'bt_meta' }, 'finish=' + chosen.finishReason))
             : command && !nativeRecord?.failure ? h('div', { className: 'bt_meta' }, t(nativeRecord?.error ? 'compact.recordFailed' : 'compact.recordMissing')) : null,
-        fallbackNative: true,
+        fallbackNative: true, protectedAuth: true,
         open, onToggle: (event) => { if (!event.target || event.target === event.currentTarget) setOpen(event.currentTarget.open) }, network: false,
         report: h(ReportButton, { key: JSON.stringify([sessionId, logCoordinate(node), revision, nativeRecord?.eventSeq, failure]),
           url: compactionUrl(sessionId), state, failure, row: command ?? node?.data, title, t,
